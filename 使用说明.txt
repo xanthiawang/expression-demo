@@ -6,6 +6,7 @@ https://xanthiawang.github.io/expression-demo/
 给每位参与者一个编号，例如 P01、P02，让对方填在开始页。
 代码仓库：https://github.com/xanthiawang/expression-demo
 修改 index.html 后，在这个文件夹里运行 git add -A、git commit -m "说明"、git push，一两分钟后在线版自动更新。
+每次改映射、平滑或问卷，先把 index.html 开头的 APP_VERSION 改成新的版本号，记录文件会带上它。正式测试期间尽量不改；必须改时，分析时按 appVersion 分组。
 
 一、本地版怎么打开
 1. 双击「双击启动.command」。第一次打开如果 macOS 提示无法验证开发者，右键这个文件，选「打开」。
@@ -31,6 +32,11 @@ https://xanthiawang.github.io/expression-demo/
 
 五、隐私
 摄像头画面只在这台电脑上处理，不上传。下载的记录里只有每 0.1 秒的 4 个面部动作数值和问卷答案，没有任何图像。
+
+六点五、记录文件里的字段
+samples 每行：smile、browDown、jawOpen、browInnerUp 是画面实际使用的平滑值；带 Raw 的四列是平滑前的读数；摄像头模式下 face 为 1 表示该时刻检测到人脸，为 0 表示没有。
+appVersion 是页面版本号。smoothingTauMs 是平滑时间常数，按真实时间计算，与屏幕刷新率无关。meanFps 是这次体验的平均帧率。
+visibilityEvents 记录参与者切走或切回页面的时刻；切走期间浏览器暂停采样，samples 里会出现空档，分析时剔除这些时段。
 
 六、文件
 index.html            demo 页面
