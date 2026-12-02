@@ -1,6 +1,13 @@
 表情映射 Demo 使用说明
 
-一、怎么打开
+零、在线版，直接发给别人
+https://xanthiawang.github.io/expression-demo/
+用电脑上的 Chrome 打开。对方体验结束后会下载一个记录文件，请对方把这个文件发回给你。
+给每位参与者一个编号，例如 P01、P02，让对方填在开始页。
+代码仓库：https://github.com/xanthiawang/expression-demo
+修改 index.html 后，在这个文件夹里运行 git add -A、git commit -m "说明"、git push，一两分钟后在线版自动更新。
+
+一、本地版怎么打开
 1. 双击「双击启动.command」。第一次打开如果 macOS 提示无法验证开发者，右键这个文件，选「打开」。
 2. 浏览器会自动打开 http://localhost:8765 。建议用 Chrome。
 3. 点「开启摄像头开始」，允许摄像头权限。没有摄像头的电脑点「没有摄像头，用滑块体验」。
