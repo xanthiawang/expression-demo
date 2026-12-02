@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>表情映射 Demo</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:rgba(20,24,33,.82); --ink:#e9ecf2; --muted:#9aa3b2;
+    --line:rgba(255,255,255,.12); --accent:#f0b35a; --accent2:#7fb0ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+  canvas#stage,canvas#face{position:fixed;inset:0;width:100%;height:100%;display:block}
+  canvas#face{pointer-events:none;z-index:1}
+  .screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+  .card{max-width:560px;width:100%;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:28px;backdrop-filter:blur(10px)}
+  h1{font-size:24px;margin:0 0 6px} h2{font-size:18px;margin:18px 0 8px}
+  p{line-height:1.7;color:var(--muted);margin:6px 0}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  button{font:inherit;border:1px solid var(--line);background:#1c2230;color:var(--ink);
+    padding:10px 16px;border-radius:10px;cursor:pointer}
+  button.primary{background:var(--accent);color:#1a1205;border-color:transparent;font-weight:600}
+  button:disabled{opacity:.5;cursor:default}
+  input[type=text],textarea{font:inherit;width:100%;background:#121621;color:var(--ink);
+    border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  textarea{min-height:70px}
+  .hidden{display:none!important}
+  #hud{position:fixed;top:16px;right:16px;width:290px;z-index:4;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:14px;font-size:13px}
+  #hud .m{margin:10px 0}
+  #hud .lab{display:flex;justify-content:space-between;color:var(--muted)}
+  #hud .lab b{color:var(--ink);font-weight:500}
+  .bar{height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin-top:5px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent))}
+  input[type=range]{width:100%;margin-top:6px}
+  #topbar{position:fixed;left:16px;top:16px;z-index:4;display:flex;gap:8px;flex-wrap:wrap}
+  #topbar button{padding:7px 12px;font-size:13px;background:var(--panel)}
+  #timer{position:fixed;left:16px;bottom:16px;z-index:4;color:var(--muted);font-size:13px}
+  #cam{position:fixed;left:16px;bottom:44px;width:180px;border-radius:10px;border:1px solid var(--line);
+    transform:scaleX(-1);z-index:4}
+  #status{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:4;font-size:13px;color:var(--muted)}
+  .q{margin:16px 0}
+  .q .scale{display:flex;justify-content:space-between;gap:4px;margin-top:8px}
+  .q .scale label{flex:1;text-align:center;font-size:12px;color:var(--muted);cursor:pointer}
+  .q .scale input{display:block;margin:0 auto 4px}
+  .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:2px}
+  #survey .card{max-height:calc(100vh - 32px);overflow:auto}
+  @media (max-width:640px){ #hud{width:auto;left:16px;right:16px;top:auto;bottom:60px} #cam{display:none} }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<canvas id="face"></canvas>
+<video id="cam" class="hidden" playsinline muted></video>
+
+<!-- 开始页 -->
+<div class="screen" id="intro">
+  <div class="card">
+    <h1>表情映射</h1>
+    <p>画面中央是你自己的面部轮廓，会跟着你的表情实时变化；周围的光点也会随你的嘴角、眉毛和下巴的动作改变颜色、范围和大小。系统只读取面部动作，不判断你的情绪。</p>
+    <p>摄像头画面只在你自己的电脑上处理，不上传，也不保存任何图像。体验大约 3 分钟，结束后有 6 个小问题。建议用电脑上的 Chrome 打开。</p>
+    <h2>参与者编号</h2>
+    <input type="text" id="pid" placeholder="填写研究者给你的编号，例如 P01">
+    <div class="row">
+      <button class="primary" id="btnCam">开启摄像头开始</button>
+      <button id="btnSlider">没有摄像头，用滑块体验</button>
+    </div>
+    <p id="introMsg"></p>
+  </div>
+</div>
+
+<div id="topbar" class="hidden">
+  <button id="btnHud">隐藏映射说明</button>
+  <button id="btnSound">打开声音</button>
+  <button id="btnCamView">显示摄像头画面</button>
+  <button id="btnEnd">结束体验</button>
+</div>
+
+<div id="hud" class="hidden">
+  <div style="font-weight:600;margin-bottom:4px">你的动作 → 画面的变化</div>
+  <div class="m"><div class="lab"><span><b>嘴角上扬</b> → 暖色、粒子向外扩散</span><span id="v0">0</span></div>
+    <div class="bar"><i id="b0"></i></div><input type="range" id="s0" class="sl hidden" min="0" max="100" value="0"></div>
+  <div class="m"><div class="lab"><span><b>皱眉</b> → 形态收缩</span><span id="v1">0</span></div>
+    <div class="bar"><i id="b1"></i></div><input type="range" id="s1" class="sl hidden" min="0" max="100" value="0"></div>
+  <div class="m"><div class="lab"><span><b>张嘴</b> → 粒子变大、声音变响</span><span id="v2">0</span></div>
+    <div class="bar"><i id="b2"></i></div><input type="range" id="s2" class="sl hidden" min="0" max="100" value="0"></div>
+  <div class="m"><div class="lab"><span><b>眉头内侧上抬</b> → 画面变暗、偏冷</span><span id="v3">0</span></div>
+    <div class="bar"><i id="b3"></i></div><input type="range" id="s3" class="sl hidden" min="0" max="100" value="0"></div>
+</div>
+
+<div id="timer" class="hidden"></div>
+<div id="status"></div>
+
+<!-- 问卷 -->
+<div class="screen hidden" id="survey">
+  <div class="card">
+    <h1>体验后的小问题</h1>
+    <p>没有对错，按第一感觉选。</p>
+    <div id="qs"></div>
+    <div class="q"><div>还有什么想说的？比如哪里看不懂、哪里让你不舒服。</div>
+      <textarea id="free"></textarea></div>
+    <div class="row">
+      <button class="primary" id="btnSave">保存并下载记录</button>
+      <button id="btnAgain">重新体验</button>
+    </div>
+    <p id="saveMsg"></p>
+  </div>
+</div>
+
+<script type="module">
+// MediaPipe tasks-vision 0.10.14 与面部模型都放在本文件夹里，离线也能用，国内网络也不受影响
+const LIB_URL = new URL("./lib/vision_bundle.mjs", location.href).href;
+const WASM_DIR = new URL("./lib/wasm", location.href).href;
+const MODEL_URL = new URL("./models/face_landmarker.task", location.href).href;
+
+const $ = id => document.getElementById(id);
+const canvas = $("stage"), ctx = canvas.getContext("2d");
+const faceCanvas = $("face"), fctx = faceCanvas.getContext("2d");
+const video = $("cam");
+let faceLm = null;     // 摄像头模式下最新一帧的 478 个面部关键点
+let CONN = null;       // 面部轮廓连线，加载模型时从 MediaPipe 取得
+
+// 四个映射通道：嘴角上扬、皱眉、张嘴、眉头内侧上抬
+const KEYS = ["smile", "browDown", "jawOpen", "browInnerUp"];
+const target = [0, 0, 0, 0];   // 最新读数 0..1
+const value  = [0, 0, 0, 0];   // 平滑后的值
+let mode = null;               // "camera" | "slider"
+let landmarker = null, running = false, lastVideoTime = -1;
+let log = [], startTime = 0, lastLog = 0, faceSeen = 0, frames = 0;
+
+// ---------- 粒子 ----------
+let W = 0, H = 0, DPR = 1;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  for (const [cv, cx2] of [[canvas, ctx], [faceCanvas, fctx]]){
+    cv.width = W * DPR; cv.height = H * DPR;
+    cx2.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+}
+addEventListener("resize", resize); resize();
+
+const N = 900;
+const P = Array.from({length: N}, () => ({
+  a: Math.random() * Math.PI * 2,
+  r: Math.random(),               // 0..1 半径位置
+  w: (Math.random() * .6 + .2) * (Math.random() < .5 ? -1 : 1) * 0.004,
+  drift: 0,
+  s: Math.random() * .8 + .4,
+}));
+
+function draw(){
+  for (let i = 0; i < 4; i++) value[i] += (target[i] - value[i]) * 0.12;
+  const [smile, brow, jaw, inner] = value;
+
+  const light = 1 - 0.45 * inner;
+  ctx.fillStyle = `rgba(11,13,18,${0.22 + 0.12 * brow})`;
+  ctx.fillRect(0, 0, W, H);
+
+  const cx = W / 2, cy = H / 2, minD = Math.min(W, H);
+  const R = minD * 0.46 * (1 - 0.35 * brow);
+  const hue = Math.max(18, 215 - 225 * smile) + 20 * inner * (1 - smile);   // 冷蓝 → 暖橙
+  const sat = 55 + 30 * smile;
+  ctx.globalCompositeOperation = "lighter";
+  for (const p of P){
+    p.a += p.w * (1 + 2 * smile);
+    p.drift += (smile * 0.9 - p.drift) * 0.02;
+    let rr = p.r + p.drift * 0.6 * p.s;
+    if (rr > 1.6){ p.r = Math.random() * .3; p.drift = 0; rr = p.r; }
+    const wob = 1 + 0.06 * Math.sin(p.a * 5 + performance.now() / 700);
+    const x = cx + Math.cos(p.a) * R * rr * wob;
+    const y = cy + Math.sin(p.a) * R * rr * wob;
+    const size = (1 + 3.5 * jaw) * p.s;
+    ctx.fillStyle = `hsla(${hue},${sat}%,${Math.round(58 * light)}%,${0.32 * light + 0.06})`;
+    ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+
+  drawFace(hue, sat, light, smile, brow, jaw, inner);
+
+  for (let i = 0; i < 4; i++){
+    $("b" + i).style.width = (value[i] * 100).toFixed(0) + "%";
+    $("v" + i).textContent = value[i].toFixed(2);
+  }
+  updateSound(jaw, smile);
+}
+
+// ---------- 画面中央的脸 ----------
+function drawFace(hue, sat, light, smile, brow, jaw, inner){
+  fctx.clearRect(0, 0, W, H);
+  if (faceLm) drawLandmarkFace(hue, sat, light, jaw);
+  else if (mode !== "camera") drawSchematicFace(hue, sat, light, smile, brow, jaw, inner);
+}
+
+// 摄像头模式：用体验者自己的 478 个面部关键点画出脸，左右镜像，像照镜子
+function drawLandmarkFace(hue, sat, light, jaw){
+  const lm = faceLm;
+  // 关键点坐标是 0 到 1 的比例，先换算成视频像素，保持脸的长宽比例
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of lm){
+    x0 = Math.min(x0, p.x * vw); x1 = Math.max(x1, p.x * vw);
+    y0 = Math.min(y0, p.y * vh); y1 = Math.max(y1, p.y * vh);
+  }
+  const s = Math.min(W, H) * 0.6 / Math.max(x1 - x0, y1 - y0);
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const X = p => W / 2 - (p.x * vw - mx) * s;          // 左右镜像，像照镜子
+  const Y = p => H / 2 + (p.y * vh - my) * s;
+  const col = a => `hsla(${hue},${sat}%,${Math.round(68 * light)}%,${a})`;
+
+  fctx.lineCap = "round"; fctx.lineJoin = "round";
+  if (CONN){
+    fctx.strokeStyle = col(0.10); fctx.lineWidth = 0.6;
+    fctx.beginPath();
+    for (const c of CONN.tess){ const a = lm[c.start], b = lm[c.end]; fctx.moveTo(X(a), Y(a)); fctx.lineTo(X(b), Y(b)); }
+    fctx.stroke();
+    fctx.shadowColor = col(0.9); fctx.shadowBlur = 12;
+    fctx.strokeStyle = col(0.95); fctx.lineWidth = 2.2;
+    fctx.beginPath();
+    for (const c of CONN.contours){ const a = lm[c.start], b = lm[c.end]; fctx.moveTo(X(a), Y(a)); fctx.lineTo(X(b), Y(b)); }
+    fctx.stroke();
+    fctx.shadowBlur = 0;
+  }
+  fctx.fillStyle = col(0.55);
+  const r = 0.9 + 1.6 * jaw;
+  for (const p of lm){ fctx.beginPath(); fctx.arc(X(p), Y(p), r, 0, Math.PI * 2); fctx.fill(); }
+}
+
+// 滑块模式和开始页：画一张简化的线条脸，眉毛和嘴随四个数值变化
+function drawSchematicFace(hue, sat, light, smile, brow, jaw, inner){
+  const S = Math.min(W, H) * 0.62, cx = W / 2, cy = H / 2;
+  const col = a => `hsla(${hue},${sat}%,${Math.round(68 * light)}%,${a})`;
+  fctx.save();
+  fctx.translate(cx, cy);
+  fctx.lineCap = "round"; fctx.lineJoin = "round";
+  fctx.shadowColor = col(0.9); fctx.shadowBlur = 14;
+  fctx.strokeStyle = col(0.95); fctx.lineWidth = 2.4;
+
+  // 脸的外轮廓
+  fctx.beginPath(); fctx.ellipse(0, 0.02 * S, 0.33 * S, 0.44 * S, 0, 0, Math.PI * 2); fctx.stroke();
+
+  // 眼睛：笑的时候眼睛微微眯起
+  for (const sx of [-1, 1]){
+    fctx.beginPath();
+    fctx.ellipse(sx * 0.13 * S, -0.04 * S, 0.06 * S, 0.026 * S * (1 - 0.45 * smile) + 0.004 * S, 0, 0, Math.PI * 2);
+    fctx.stroke();
+  }
+
+  // 眉毛：皱眉时整体下压、眉头向中间聚，眉头内侧上抬时眉头抬高
+  for (const sx of [-1, 1]){
+    const base = -0.16 * S + 0.035 * S * brow;
+    const innerX = sx * (0.055 - 0.02 * brow) * S;
+    const innerY = base + 0.035 * S * brow - 0.075 * S * inner;
+    const outerX = sx * 0.2 * S, outerY = base + 0.01 * S * inner;
+    const midX = sx * 0.13 * S, midY = base - 0.03 * S + 0.01 * S * brow;
+    fctx.beginPath(); fctx.moveTo(innerX, innerY); fctx.quadraticCurveTo(midX, midY, outerX, outerY); fctx.stroke();
+  }
+
+  // 嘴：嘴角上扬时两端上翘，张嘴时上下唇分开
+  const my = 0.22 * S, mw = 0.12 * S + 0.02 * S * smile;
+  const cornerY = my - 0.06 * S * smile;
+  const upY = my + 0.035 * S * smile - 0.02 * S * jaw;
+  const lowY = my + 0.035 * S * smile + 0.16 * S * jaw;
+  fctx.beginPath(); fctx.moveTo(-mw, cornerY); fctx.quadraticCurveTo(0, upY, mw, cornerY); fctx.stroke();
+  fctx.beginPath(); fctx.moveTo(-mw, cornerY); fctx.quadraticCurveTo(0, lowY + 0.002 * S, mw, cornerY); fctx.stroke();
+
+  fctx.restore();
+}
+
+// 仅供测试：不开摄像头时，用一组关键点模拟摄像头输入
+window.__demoTest = {
+  setFace(lm, scores){ faceLm = lm; if (scores) scores.forEach((v, i) => target[i] = v); },
+  setConn(c){ CONN = c; },
+};
+
+// ---------- 声音 ----------
+let audio = null, soundOn = false;
+function initAudio(){
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const osc = ac.createOscillator(), osc2 = ac.createOscillator();
+  const filt = ac.createBiquadFilter(), gain = ac.createGain();
+  osc.type = "sine"; osc2.type = "triangle";
+  osc.frequency.value = 110; osc2.frequency.value = 165;
+  filt.type = "lowpass"; filt.frequency.value = 600;
+  gain.gain.value = 0;
+  osc.connect(filt); osc2.connect(filt); filt.connect(gain); gain.connect(ac.destination);
+  osc.start(); osc2.start();
+  audio = {ac, osc, osc2, filt, gain};
+}
+function updateSound(jaw, smile){
+  if (!audio) return;
+  const t = audio.ac.currentTime;
+  audio.gain.gain.setTargetAtTime(soundOn ? 0.03 + 0.22 * jaw : 0, t, 0.08);
+  audio.filt.frequency.setTargetAtTime(400 + 2200 * smile, t, 0.1);
+  audio.osc2.frequency.setTargetAtTime(165 + 55 * smile, t, 0.1);
+}
+
+// ---------- 读取面部 ----------
+function avg(map, a, b){ return ((map[a] || 0) + (map[b] || 0)) / 2; }
+function readFace(){
+  if (!running || mode !== "camera") return;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime){
+    lastVideoTime = video.currentTime;
+    const res = landmarker.detectForVideo(video, performance.now());
+    frames++;
+    const bs = res.faceBlendshapes && res.faceBlendshapes[0];
+    faceLm = (res.faceLandmarks && res.faceLandmarks[0]) || null;
+    if (bs){
+      faceSeen++;
+      const m = {};
+      for (const c of bs.categories) m[c.categoryName] = c.score;
+      target[0] = Math.min(1, avg(m, "mouthSmileLeft", "mouthSmileRight") * 1.2);
+      target[1] = Math.min(1, avg(m, "browDownLeft", "browDownRight") * 1.6);
+      target[2] = Math.min(1, (m.jawOpen || 0) * 1.4);
+      target[3] = Math.min(1, (m.browInnerUp || 0) * 1.3);
+      $("status").textContent = "";
+    } else {
+      $("status").textContent = "没有检测到人脸，请正对摄像头";
+    }
+  }
+}
+
+function loop(now){
+  if (!running) return;
+  readFace();
+  draw();
+  if (now - lastLog >= 100){       // 每 100 毫秒记一次
+    lastLog = now;
+    log.push({t: +((now - startTime) / 1000).toFixed(2),
+      smile: +value[0].toFixed(3), browDown: +value[1].toFixed(3),
+      jawOpen: +value[2].toFixed(3), browInnerUp: +value[3].toFixed(3)});
+  }
+  const s = Math.floor((now - startTime) / 1000);
+  $("timer").textContent = `已体验 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  requestAnimationFrame(loop);
+}
+
+async function loadLandmarker(){
+  const vision = await import(LIB_URL);
+  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_DIR);
+  const opts = {baseOptions: {modelAssetPath: MODEL_URL}, outputFaceBlendshapes: true,
+    runningMode: "VIDEO", numFaces: 1};
+  const FL = vision.FaceLandmarker;
+  CONN = {tess: FL.FACE_LANDMARKS_TESSELATION, contours: FL.FACE_LANDMARKS_CONTOURS};
+  try {
+    return await FL.createFromOptions(fileset,
+      {...opts, baseOptions: {...opts.baseOptions, delegate: "GPU"}});
+  } catch (e) {
+    return await FL.createFromOptions(fileset, opts);
+  }
+}
+
+function begin(m){
+  mode = m;
+  ["intro"].forEach(id => $(id).classList.add("hidden"));
+  ["topbar", "hud", "timer"].forEach(id => $(id).classList.remove("hidden"));
+  document.querySelectorAll(".sl").forEach(el => el.classList.toggle("hidden", m !== "slider"));
+  $("btnCamView").classList.toggle("hidden", m !== "camera");
+  log = []; faceSeen = 0; frames = 0;
+  startTime = performance.now(); lastLog = 0; running = true;
+  requestAnimationFrame(loop);
+}
+
+$("btnCam").onclick = async () => {
+  const msg = $("introMsg");
+  $("btnCam").disabled = true;
+  try {
+    msg.textContent = "正在请求摄像头权限……";
+    const stream = await navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480, facingMode: "user"}, audio: false});
+    video.srcObject = stream; await video.play();
+    msg.textContent = "正在加载面部识别模型，第一次大约需要 10 秒……";
+    landmarker = await loadLandmarker();
+    msg.textContent = "";
+    begin("camera");
+  } catch (e) {
+    console.error(e);
+    msg.textContent = "摄像头或模型没有加载成功：" + (e && e.message ? e.message : e) +
+      "。可以改用滑块体验。";
+    $("btnCam").disabled = false;
+  }
+};
+$("btnSlider").onclick = () => begin("slider");
+for (let i = 0; i < 4; i++) $("s" + i).oninput = e => { target[i] = e.target.value / 100; };
+
+$("btnHud").onclick = () => {
+  const h = $("hud").classList.toggle("hidden");
+  $("btnHud").textContent = h ? "显示映射说明" : "隐藏映射说明";
+};
+$("btnSound").onclick = () => {
+  if (!audio) initAudio();
+  audio.ac.resume();
+  soundOn = !soundOn;
+  $("btnSound").textContent = soundOn ? "关闭声音" : "打开声音";
+};
+$("btnCamView").onclick = () => {
+  const h = video.classList.toggle("hidden");
+  $("btnCamView").textContent = h ? "显示摄像头画面" : "隐藏摄像头画面";
+};
+
+// ---------- 问卷 ----------
+const QUESTIONS = [
+  {id: "valence", text: "现在的感受是愉快还是不愉快？", n: 9, lo: "非常不愉快", hi: "非常愉快"},
+  {id: "arousal", text: "现在的感受是平静还是激动？", n: 9, lo: "非常平静", hi: "非常激动"},
+  {id: "understand", text: "我能看出自己的哪个动作引起了哪种画面变化。", n: 7, lo: "完全不同意", hi: "完全同意"},
+  {id: "responded", text: "我觉得画面在回应我。", n: 7, lo: "完全不同意", hi: "完全同意"},
+  {id: "comfort", text: "体验过程中我感到舒适，没有被监视的感觉。", n: 7, lo: "完全不同意", hi: "完全同意"},
+  {id: "continue", text: "我愿意继续体验。", n: 7, lo: "完全不同意", hi: "完全同意"},
+];
+$("qs").innerHTML = QUESTIONS.map(q => `
+  <div class="q"><div>${q.text}</div>
+    <div class="scale">${Array.from({length: q.n}, (_, k) =>
+      `<label><input type="radio" name="${q.id}" value="${k + 1}">${k + 1}</label>`).join("")}</div>
+    <div class="ends"><span>${q.lo}</span><span>${q.hi}</span></div></div>`).join("");
+
+$("btnEnd").onclick = () => {
+  running = false;
+  if (audio) { soundOn = false; audio.gain.gain.value = 0; }
+  if (video.srcObject){ video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  ["topbar", "hud", "timer"].forEach(id => $(id).classList.add("hidden"));
+  video.classList.add("hidden");
+  $("status").textContent = "";
+  $("survey").classList.remove("hidden");
+};
+
+$("btnSave").onclick = () => {
+  const answers = {};
+  let missing = 0;
+  for (const q of QUESTIONS){
+    const sel = document.querySelector(`input[name="${q.id}"]:checked`);
+    answers[q.id] = sel ? +sel.value : null;
+    if (!sel) missing++;
+  }
+  if (missing){ $("saveMsg").textContent = `还有 ${missing} 题没有选。`; return; }
+  answers.free = $("free").value;
+  const pid = ($("pid").value || "unnamed").replace(/[^\w-]/g, "_");
+  const record = {
+    participant: pid, mode, savedAt: new Date().toISOString(),
+    durationSec: log.length ? log[log.length - 1].t : 0,
+    faceDetectedRatio: mode === "camera" && frames ? +(faceSeen / frames).toFixed(3) : null,
+    mapping: {smile: "暖色与向外扩散", browDown: "形态收缩", jawOpen: "粒子尺寸与音量", browInnerUp: "变暗偏冷"},
+    answers, samples: log,
+  };
+  const blob = new Blob([JSON.stringify(record, null, 1)], {type: "application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `expression_demo_${pid}_${record.savedAt.slice(0, 19).replace(/[:T]/g, "-")}.json`;
+  a.click();
+  $("saveMsg").textContent = "记录已下载到你的电脑。请把这个文件发给邀请你体验的研究者。文件里只有数值，没有图像。";
+};
+$("btnAgain").onclick = () => location.reload();
+
+// 开始页背后先跑一个安静的画面
+(function idle(){ if (!running){ target[0] = .15 + .1 * Math.sin(performance.now() / 2000); draw(); requestAnimationFrame(idle); } })();
+</script>
+</body>
+</html>
